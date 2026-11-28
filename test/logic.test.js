@@ -46,3 +46,9 @@ test('CSV export is escaped and safe to open in a spreadsheet', async () => {
   assert.equal(L.initials('Visual Studio Code'), 'VS');
   assert.equal(L.initials('7-Zip'), '7Z');
 });
+
+test('summary of what a clean-up changed', async () => {
+  const L = await load();
+  assert.equal(L.describeCounts({ file: 1, registry: 3, regvalue: 1, service: 2, task: 1, failed: 2 }), '1 file or folder · 3 registry keys · 1 startup entry · 2 services · 1 scheduled task · 2 could not be removed');
+  assert.equal(L.describeCounts({}), 'Nothing was changed');
+});

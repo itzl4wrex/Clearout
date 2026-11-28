@@ -27,10 +27,11 @@
     store('Microsoft.XboxApp_48_x', 'Xbox', '48.1', 8),
   ];
   let history = [];
-  let settings = { theme: 'system', accent: '#7c5cff', silent: false, adminBannerDismissed: false };
+  let settings = { theme: 'system', accent: '#7c5cff', silent: false, adminBannerDismissed: false, scanLevel: 'moderate', restorePoint: true, quarantineDays: 30 };
+  let sessions = [], traces = [], scans = {}, pending = null;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const iconFor = (name, hue) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="hsl(${hue} 70% 55%)"/><text x="16" y="21" font-size="14" text-anchor="middle" fill="white" font-family="sans-serif">${name[0]}</text></svg>`);
-  const cb = { icon: [], size: [], theme: [] };
+  const cb = { icon: [], size: [], theme: [], deep: [], mon: [] };
   window.__calls = [];
   window.api = {
     listPrograms: async () => {
@@ -47,13 +48,63 @@
       list = list.filter((p) => p.id !== id);
       return { ok: true, stillInstalled: false, code: 0, message: '' };
     },
-    scanLeftovers: async (id) => (id === 'r1' ? [
-      { path: 'C:\\Program Files\\7-Zip', kind: 'install', defaultChecked: true, sizeKB: 1200 },
-      { path: 'C:\\Users\\Bob\\AppData\\Roaming\\7-Zip', kind: 'data', defaultChecked: false, sizeKB: 12 },
-      { path: 'C:\\Users\\Bob\\Desktop\\7-Zip.lnk', kind: 'shortcut', defaultChecked: true, sizeKB: 1 },
-    ] : []),
-    trash: async (paths) => { window.__calls.push(['trash', paths]); await sleep(150); return { ok: paths, failed: [] }; },
-    removeEntry: async (id) => { window.__calls.push(['removeEntry', id]); list = list.filter((p) => p.id !== id); return { ok: true, backup: 'C:\\b.reg' }; },
+    deepScan: async (id, level) => {
+      window.__calls.push(['scan', id, level]);
+      cb.deep.forEach((f) => f({ text: 'Reading what Windows knows about it…' }));
+      await sleep(250);
+      const F = (id_, type, target, label, confidence, reason, extra = {}) => ({ id: id_, type, target, name: null, label, confidence, reason, defaultChecked: confidence === 'high', ...extra });
+      let all = [];
+      if (id === 'r1') all = [
+        F('f1', 'file', 'C:\\Program Files\\7-Zip', 'Program folder', 'high', 'Its own install folder or shortcut', { sizeKB: 1200 }),
+        F('f2', 'file', 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\7-Zip\\7-Zip File Manager.lnk', 'Shortcut', 'high', 'A shortcut that opens a file in the install folder', { sizeKB: 1 }),
+        F('f5', 'file', 'C:\\Users\\Bob\\AppData\\Roaming\\7-Zip', 'Settings and data', 'medium', 'A folder with the same name; may hold your settings or saved data', { sizeKB: 12 }),
+        F('f3', 'registry', 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\7-Zip', 'Entry in the list of installed programs', 'high', 'The program is still listed by Windows'),
+        F('f6', 'registry', 'HKCU\\Software\\7-Zip', 'Program settings key', 'medium', 'A settings key with the same name as the program'),
+        F('f7', 'registry', 'HKCU\\Software\\Igor Pavlov', 'Publisher settings key', 'low', 'Only holds this program, so it would be left empty'),
+        F('f8', 'registry', 'HKLM\\SOFTWARE\\Classes\\CLSID\\{AAAAAAAA-0000-1111-2222-333333333333}', 'Registration pointing at the removed files', 'low', 'Its data refers to the install folder'),
+        { ...F('f4', 'regvalue', 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run', 'Starts with Windows: 7zTray', 'high', 'Runs a file from the install folder at sign-in'), name: '7zTray' },
+      ];
+      if (id === 'r11') all = [
+        F('w1', 'file', 'C:\\Program Files\\WinRAR', 'Program folder', 'high', 'Its own install folder or shortcut', { sizeKB: 9000 }),
+        F('w2', 'registry', 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinRAR', 'Entry in the list of installed programs', 'high', 'The program is still listed by Windows'),
+        F('w3', 'registry', 'HKCU\\Software\\WinRAR', 'Program settings key', 'medium', 'A settings key with the same name as the program'),
+      ];
+      const rank = { safe: 1, moderate: 2, advanced: 3 }, conf = { high: 1, medium: 2, low: 3 };
+      const lv = ['safe', 'moderate', 'advanced'].includes(level) ? level : settings.scanLevel;
+      const findings = all.filter((f) => conf[f.confidence] <= rank[lv]);
+      const scanId = 'scan' + Math.random();
+      scans[scanId] = { id, findings, program: list.find((x) => x.id === id) || {} };
+      return { ok: true, scanId, level: lv, hasTrace: false, dirs: [], findings };
+    },
+    deepApply: async (scanId, ids, opts) => {
+      window.__calls.push(['apply', scanId, ids, opts]);
+      cb.deep.forEach((f) => f({ text: 'Removing…', done: 0, total: ids.length }));
+      await sleep(300);
+      const sc = scans[scanId]; const chosen = sc.findings.filter((f) => ids.includes(f.id));
+      const counts = {}; chosen.forEach((f) => { counts[f.type] = (counts[f.type] || 0) + 1; });
+      const p = sc.program || {};
+      sessions = [{ id: 's' + (sessions.length + 1), date: new Date().toISOString(), kind: opts && opts.force ? 'force' : 'cleanup', program: { name: p.name || 'Program', version: p.version || '' }, restorePoint: { ok: true, message: 'Restore point created.' }, undoneAt: null, counts }, ...sessions];
+      if (opts && opts.force) list = list.filter((x) => x.id !== sc.id);
+      return { ok: true, sessionId: sessions[0].id, results: chosen.map((f) => ({ id: f.id, ok: !/CLSID/.test(f.target) || true })), restorePoint: { ok: true, message: 'Restore point created.' }, freedKB: chosen.reduce((s, f) => s + (f.sizeKB || 0), 0), stopped: opts && opts.force ? 1 : 0 };
+    },
+    sessionsList: async () => sessions.map((s) => ({ ...s })),
+    sessionsUndo: async (id) => { window.__calls.push(['undo', id]); const s = sessions.find((x) => x.id === id); if (s) s.undoneAt = new Date().toISOString(); return { ok: true, restored: 5, failed: 0, needsRestart: false }; },
+    sessionsRemove: async (id) => { sessions = sessions.filter((s) => s.id !== id); return true; },
+    sessionsPurge: async () => { const n = sessions.length; sessions = []; return n; },
+    quarantineInfo: async () => ({ sessions: sessions.length, sizeKB: 4096 * sessions.length }),
+    monitorStart: async () => { window.__calls.push(['monitorStart']); cb.mon.forEach((f) => f({ text: 'Recording… 1,234 items so far' })); await sleep(300); return { ok: true, truncated: false }; },
+    monitorFinish: async () => {
+      await sleep(300);
+      const I = (id_, type, target, label, extra = {}) => ({ id: id_, type, target, name: null, label, confidence: 'high', reason: 'Added while the installer ran', defaultChecked: true, ...extra });
+      pending = { tempId: 't1', suggestedName: 'New App', hidden: 0, items: [
+        I('m1', 'file', 'C:\\Program Files\\NewApp', 'Installed file or folder'), I('m2', 'registry', 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NewApp', 'Entry in the list of installed programs: New App'),
+        I('m3', 'regvalue', 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run', 'Starts with Windows: NewTray', { name: 'NewTray' }), I('m4', 'service', 'NewSvc', 'Service: NewSvc')] };
+      return { ok: true, ...pending };
+    },
+    monitorSave: async (tempId, name, ids) => { window.__calls.push(['monitorSave', name, ids]); traces = [{ id: 'tr1', name, createdAt: new Date().toISOString(), programKey: null, counts: { files: 1, keys: ids.length, startup: 1, services: 1, tasks: 0 } }, ...traces]; return { ok: true, id: 'tr1' }; },
+    monitorCancel: async () => ({ ok: true }),
+    tracesList: async () => traces.map((t) => ({ ...t })),
+    tracesRemove: async (id) => { traces = traces.filter((t) => t.id !== id); return true; },
     openFolder: async () => '',
     isAdmin: async () => false,
     relaunchAdmin: async () => ({ ok: true }),
@@ -62,6 +113,6 @@
     getHistory: async () => history,
     addHistory: async (e) => { history = [{ ...e, date: new Date().toISOString() }, ...history]; return history; },
     exportCsv: async (text) => { window.__csv = text; return { ok: true, path: 'C:\\x.csv' }; },
-    onIcon: (f) => { cb.icon.push(f); }, onSize: (f) => { cb.size.push(f); }, onTheme: (f) => { cb.theme.push(f); },
+    onIcon: (f) => { cb.icon.push(f); }, onSize: (f) => { cb.size.push(f); }, onTheme: (f) => { cb.theme.push(f); }, onDeepProgress: (f) => { cb.deep.push(f); }, onMonitorProgress: (f) => { cb.mon.push(f); },
   };
 })();

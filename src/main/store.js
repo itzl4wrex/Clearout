@@ -2,7 +2,7 @@
 // Tiny JSON storage for settings and uninstall history (written safely: temp file, then rename).
 const path = require('path');
 
-const DEFAULTS = { theme: 'system', accent: '#7c5cff', silent: false, adminBannerDismissed: false };
+const DEFAULTS = { theme: 'system', accent: '#7c5cff', silent: false, adminBannerDismissed: false, scanLevel: 'moderate', restorePoint: true, quarantineDays: 30 };
 const THEMES = ['system', 'light', 'dark'];
 
 function createStore(dir, fs) {
@@ -25,6 +25,9 @@ function createStore(dir, fs) {
       if (typeof p.accent === 'string' && /^#[0-9a-f]{6}$/i.test(p.accent)) next.accent = p.accent;
       if (typeof p.silent === 'boolean') next.silent = p.silent;
       if (typeof p.adminBannerDismissed === 'boolean') next.adminBannerDismissed = p.adminBannerDismissed;
+      if (['safe', 'moderate', 'advanced'].includes(p.scanLevel)) next.scanLevel = p.scanLevel;
+      if (typeof p.restorePoint === 'boolean') next.restorePoint = p.restorePoint;
+      if (Number.isInteger(p.quarantineDays) && p.quarantineDays >= 1 && p.quarantineDays <= 365) next.quarantineDays = p.quarantineDays;
       write('settings.json', next);
       return next;
     },

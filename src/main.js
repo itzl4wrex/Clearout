@@ -6,6 +6,11 @@ const { register, overlayFor } = require('./main/ipc');
 const { createStore } = require('./main/store');
 const { runPs, runExe, runFile } = require('./main/ps');
 const { sizeKB } = require('./main/sizes');
+const { createSessions } = require('./main/sessions');
+const { createTraces, snapshotFiles, REG_SNAP_SCRIPT, parseRegSnapshot } = require('./main/monitor');
+const { makeOps, createRestorePoint } = require('./main/winops');
+const { FACTS_SCRIPT, parseFacts, searchRefs } = require('./main/registry');
+const Q = require('./main/quarantine');
 
 let win = null;
 
@@ -39,8 +44,26 @@ if (!app.requestSingleInstanceLock()) {
       sizeKB: (p) => sizeKB(p, fs.promises),
       mkdir: (p) => fs.promises.mkdir(p, { recursive: true }),
       writeFile: (p, data) => fs.promises.writeFile(p, data, 'utf8'),
+      listDir: async (p) => { try { return await fs.promises.readdir(p); } catch { return []; } },
     };
-    register({ ipcMain, app, shell, dialog, nativeTheme, runPs, runExe, runFile, fsx, env: process.env, store, getWindow: () => win });
+    const userData = app.getPath('userData');
+    const sessions = createSessions(userData);
+    const traces = createTraces(userData);
+    sessions.purgeOlderThan(store.getSettings().quarantineDays).catch(() => {});
+    register({
+      ipcMain, app, shell, dialog, nativeTheme, runPs, runExe, runFile, fsx, env: process.env, store, getWindow: () => win,
+      sessions, traces,
+      makeOps: (sessionId) => makeOps({ runExe, runPs, env: process.env, sessionId }),
+      restorePoint: (label) => createRestorePoint(runPs, label),
+      collectFacts: async () => parseFacts(await runPs(FACTS_SCRIPT, { timeout: 180000 })),
+      searchRefs: (dirs) => searchRefs(runExe, dirs),
+      snapshot: async ({ onProgress, isCancelled }) => {
+        const f = await snapshotFiles(process.env, fs, { onProgress, isCancelled });
+        const reg = parseRegSnapshot(await runPs(REG_SNAP_SCRIPT, { timeout: 300000 }));
+        return { files: f.files, truncated: f.truncated, reg };
+      },
+      sizeOf: (p) => Q.sizeOf(p),
+    });
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());

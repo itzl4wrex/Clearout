@@ -103,3 +103,11 @@ export function hueFor(name) {
   for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) % 360;
   return h;
 }
+
+const COUNT_NAMES = { file: ['file or folder', 'files and folders'], registry: ['registry key', 'registry keys'], regvalue: ['startup entry', 'startup entries'], service: ['service', 'services'], task: ['scheduled task', 'scheduled tasks'] };
+export function describeCounts(c = {}) {
+  const parts = [];
+  for (const [k, [one, many]] of Object.entries(COUNT_NAMES)) if (c[k]) parts.push(`${c[k]} ${c[k] === 1 ? one : many}`);
+  if (c.failed) parts.push(`${c.failed} could not be removed`);
+  return parts.join(' · ') || 'Nothing was changed';
+}

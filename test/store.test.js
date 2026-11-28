@@ -11,11 +11,12 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clearout-'));
 test('settings: defaults, validation, persistence', () => {
   const dir = tmp();
   const s = createStore(dir, fs);
-  assert.deepEqual(s.getSettings(), { theme: 'system', accent: '#7c5cff', silent: false, adminBannerDismissed: false });
+  assert.deepEqual(s.getSettings(), { theme: 'system', accent: '#7c5cff', silent: false, adminBannerDismissed: false, scanLevel: 'moderate', restorePoint: true, quarantineDays: 30 });
   s.setSettings({ theme: 'dark', accent: '#14b8a6', silent: true });
-  s.setSettings({ theme: 'neon', accent: 'red', silent: 'yes' });                 // nonsense is ignored
+  s.setSettings({ theme: 'neon', accent: 'red', silent: 'yes', scanLevel: 'extreme', restorePoint: 'yes', quarantineDays: 9999 });   // nonsense is ignored
+  s.setSettings({ scanLevel: 'advanced', restorePoint: false, quarantineDays: 7 });
   const again = createStore(dir, fs).getSettings();
-  assert.deepEqual([again.theme, again.accent, again.silent], ['dark', '#14b8a6', true]);
+  assert.deepEqual([again.theme, again.accent, again.silent, again.scanLevel, again.restorePoint, again.quarantineDays], ['dark', '#14b8a6', true, 'advanced', false, 7]);
   assert.deepEqual(fs.readdirSync(dir), ['settings.json']);                       // no temp file left behind
 });
 

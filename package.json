@@ -1,6 +1,6 @@
 {
   "name": "clearout",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Clearout - a modern program uninstaller for Windows that also finds leftover files",
   "main": "src/main.js",
   "author": "Clearout",

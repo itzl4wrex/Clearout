@@ -19,6 +19,7 @@ function roots(env) {
   };
   R.localPrograms = R.local && path.join(R.local, 'Programs');
   R.desktop = R.user && path.join(R.user, 'Desktop');
+  R.localLow = R.user && path.join(R.user, 'AppData', 'LocalLow');
   R.pubDesktop = R.pub && path.join(R.pub, 'Desktop');
   R.smUser = R.roam && path.join(R.roam, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
   R.smCommon = R.pd && path.join(R.pd, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
@@ -32,7 +33,7 @@ function isSafeToTrash(p, env) {
   const R = roots(env);
   const sys = norm(R.sys);
   if (n === sys || inside(n, sys)) return false;
-  const allowed = [R.pf, R.pf86, R.pd, R.local, R.roam, R.desktop, R.pubDesktop].filter(Boolean).map(norm);
+  const allowed = [R.pf, R.pf86, R.pd, R.local, R.localLow, R.roam, R.desktop, R.pubDesktop].filter(Boolean).map(norm);
   if (!allowed.some((r) => inside(n, r))) return false;
   const j = (...a) => norm(path.join(...a));
   const exact = new Set();
@@ -88,7 +89,7 @@ function candidatePaths(p, env) {
   if (p.installLocation) add(p.installLocation, 'install', true);
   for (const base of [R.pf, R.pf86]) if (base) for (const n of names) add(path.join(base, n), 'install', n === exact);
   if (R.localPrograms && exact) add(path.join(R.localPrograms, exact), 'install', true);
-  for (const base of [R.local, R.roam, R.pd]) {            // settings and data: never ticked automatically
+  for (const base of [R.local, R.localLow, R.roam, R.pd]) {            // settings and data: never ticked automatically
     if (!base) continue;
     for (const n of names) {
       add(path.join(base, n), 'data', false);
@@ -117,4 +118,4 @@ async function scanLeftovers(p, env, fsx, others = []) {
   return items;
 }
 
-module.exports = { isSafeToTrash, candidatePaths, scanLeftovers, cleanName, usable, norm };
+module.exports = { isSafeToTrash, candidatePaths, scanLeftovers, cleanName, usable, norm, inside, roots };
