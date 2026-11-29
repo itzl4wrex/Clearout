@@ -8,7 +8,8 @@ const D = require('./deepscan');
 
 const NOISE = ['\\temp\\', '\\microsoft\\windows\\', '\\microsoft\\edge\\', '\\google\\chrome\\user data', '\\packages\\', '\\crashdumps\\',
   '\\inetcache\\', '\\cache\\', '\\code cache\\', '\\gpucache\\', '\\clearout\\', '\\.clearout', '\\windowsapps\\'];
-const isNoise = (p) => { const low = String(p).toLowerCase().replace(/\//g, '\\') + '\\'; return NOISE.some((n) => low.includes(n)); };
+/** Noise is judged on the part of the path BELOW the scanned folder, so a PC whose own folders contain "Temp" still works. */
+const isNoise = (rel) => { const low = '\\' + String(rel).toLowerCase().replace(/\//g, '\\') + '\\'; return NOISE.some((n) => low.includes(n)); };
 
 function snapshotRoots(env) {
   const R = L.roots(env);
@@ -19,17 +20,17 @@ function snapshotRoots(env) {
 /** Every file and folder under the usual install locations (names only, so it is quick). */
 async function snapshotFiles(env, fsx = fs, { cap = 1500000, onProgress, isCancelled } = {}) {
   const files = new Map();
-  const stack = snapshotRoots(env);
+  const stack = snapshotRoots(env).map((r) => ({ dir: r, root: r }));
   let n = 0;
   while (stack.length) {
-    const dir = stack.pop();
+    const { dir, root } = stack.pop();
     let entries;
     try { entries = await fsx.promises.readdir(dir, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
       const full = path.join(dir, e.name);
-      if (isNoise(full)) continue;
+      if (isNoise(path.relative(root, full))) continue;
       files.set(full.toLowerCase(), full);
-      if (e.isDirectory() && !e.isSymbolicLink()) stack.push(full);
+      if (e.isDirectory() && !e.isSymbolicLink()) stack.push({ dir: full, root });
       if (++n > cap) return { files, truncated: true };
     }
     if (onProgress && n % 2000 < entries.length) onProgress(n);
